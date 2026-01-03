@@ -1,0 +1,4 @@
+{
+  "mongoURI": "mongodb+srv://l8228503_db_user:XiKetAKcWF4VrZFr@cluster0.b0rpvr9.mongodb.net/?appName=Cluster0",
+  "jwtSecret": "your_jwt_secret_here"
+}
