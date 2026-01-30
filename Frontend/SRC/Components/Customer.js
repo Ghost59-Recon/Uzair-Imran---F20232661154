@@ -19,17 +19,19 @@ const Customers = ({ user }) => {
 
   useEffect(() => {
     loadCustomers();
-    loadUsers();
-  }, []);
+    if (user.role === 'admin') {
+      loadUsers();
+    }
+  }, [user]);
 
   const loadCustomers = async () => {
     try {
       setLoading(true);
       const res = await axios.get('/customers');
       setCustomers(res.data);
-      setLoading(false);
     } catch (err) {
       console.error(err);
+    } finally {
       setLoading(false);
     }
   };
@@ -64,21 +66,26 @@ const Customers = ({ user }) => {
     try {
       if (editingId) {
         await axios.put(`/customers/${editingId}`, formData);
-        alert('Customer updated successfully!');
       } else {
         await axios.post('/customers', formData);
-        alert('Customer added successfully!');
       }
 
       loadCustomers();
       resetForm();
     } catch (err) {
       console.error(err);
-      alert('Error saving customer: ' + (err.response?.data?.msg || err.message));
+      alert(err.response?.data?.msg || 'Error saving customer');
     }
   };
 
   const editCustomer = customer => {
+    // Check if user has permission to edit this customer
+    if (user.role !== 'admin' &&
+        !customer.assignedTo.some(u => u._id.toString() === user.id)) {
+      alert('You are not authorized to edit this customer');
+      return;
+    }
+
     setFormData({
       name: customer.name,
       email: customer.email,
@@ -93,14 +100,21 @@ const Customers = ({ user }) => {
   };
 
   const deleteCustomer = async id => {
-    if (window.confirm('Are you sure you want to delete this customer? This action cannot be undone.')) {
+    // Check if user has permission to delete this customer
+    const customer = customers.find(c => c._id === id);
+    if (user.role !== 'admin' &&
+        !customer.assignedTo.some(u => u._id.toString() === user.id)) {
+      alert('You are not authorized to delete this customer');
+      return;
+    }
+
+    if (window.confirm('Are you sure you want to delete this customer?')) {
       try {
         await axios.delete(`/customers/${id}`);
-        alert('Customer deleted successfully!');
         loadCustomers();
       } catch (err) {
         console.error(err);
-        alert('Error deleting customer: ' + (err.response?.data?.msg || err.message));
+        alert('Error deleting customer');
       }
     }
   };
@@ -119,29 +133,23 @@ const Customers = ({ user }) => {
     setShowForm(false);
   };
 
-  if (loading) {
-    return (
-      <div className="container mt-4">
-        <h2>Customers</h2>
-        <div className="text-center">
-          <div className="spinner-border" role="status">
-            <span className="sr-only">Loading...</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // Filter customers for employee view
+  const displayedCustomers = user.role === 'admin'
+    ? customers
+    : customers.filter(c => c.assignedTo.some(u => u._id.toString() === user.id));
 
   return (
     <div className="container mt-4">
       <div className="d-flex justify-content-between align-items-center mb-4">
         <h2>Customers</h2>
-        <button className="btn btn-primary" onClick={() => setShowForm(!showForm)}>
-          {showForm ? 'Hide Form' : 'Add Customer'}
-        </button>
+        {user.role === 'admin' && (
+          <button className="btn btn-primary" onClick={() => setShowForm(!showForm)}>
+            {showForm ? 'Hide Form' : 'Add Customer'}
+          </button>
+        )}
       </div>
 
-      {showForm && (
+      {showForm && user.role === 'admin' && (
         <div className="card mb-4">
           <div className="card-header">
             <h4>{editingId ? 'Edit Customer' : 'Add New Customer'}</h4>
@@ -150,7 +158,7 @@ const Customers = ({ user }) => {
             <form onSubmit={onSubmit}>
               <div className="form-row">
                 <div className="form-group col-md-6">
-                  <label>Name *</label>
+                  <label>Name</label>
                   <input
                     type="text"
                     name="name"
@@ -161,7 +169,7 @@ const Customers = ({ user }) => {
                   />
                 </div>
                 <div className="form-group col-md-6">
-                  <label>Email *</label>
+                  <label>Email</label>
                   <input
                     type="email"
                     name="email"
@@ -175,7 +183,7 @@ const Customers = ({ user }) => {
 
               <div className="form-row">
                 <div className="form-group col-md-6">
-                  <label>Phone *</label>
+                  <label>Phone</label>
                   <input
                     type="text"
                     name="phone"
@@ -186,7 +194,7 @@ const Customers = ({ user }) => {
                   />
                 </div>
                 <div className="form-group col-md-6">
-                  <label>Company *</label>
+                  <label>Company</label>
                   <input
                     type="text"
                     name="company"
@@ -223,9 +231,9 @@ const Customers = ({ user }) => {
                     onChange={onAssignChange}
                     className="form-control"
                   >
-                    {users.map(user => (
-                      <option key={user._id} value={user._id}>
-                        {user.name} ({user.role})
+                    {users.map((usr) => (  // Changed from 'user' to 'usr' to avoid naming conflict
+                      <option key={usr._id} value={usr._id}>
+                        {usr.name} ({usr.role})
                       </option>
                     ))}
                   </select>
@@ -240,7 +248,6 @@ const Customers = ({ user }) => {
                   onChange={onChange}
                   className="form-control"
                   rows="3"
-                  placeholder="Additional notes about this customer..."
                 ></textarea>
               </div>
 
@@ -255,67 +262,82 @@ const Customers = ({ user }) => {
         </div>
       )}
 
-      <div className="table-responsive">
-        <table className="table table-striped table-hover">
-          <thead className="thead-dark">
+      {loading ? (
+        <div className="text-center py-5">
+          <div className="spinner-border" role="status">
+            <span className="sr-only">Loading...</span>
+          </div>
+        </div>
+      ) : (
+        <table className="table table-striped">
+          <thead>
             <tr>
               <th>Name</th>
               <th>Email</th>
               <th>Company</th>
               <th>Status</th>
               <th>Assigned To</th>
-              <th>Date</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {customers.map(customer => (
-              <tr key={customer._id}>
-                <td>{customer.name}</td>
-                <td>{customer.email}</td>
-                <td>{customer.company}</td>
-                <td>
-                  <span className={`badge ${
-                    customer.status === 'New' ? 'badge-info' :
-                    customer.status === 'Contacted' ? 'badge-warning' :
-                    customer.status === 'In Progress' ? 'badge-success' : 'badge-dark'
-                  }`}>
-                    {customer.status}
-                  </span>
-                </td>
-                <td>
-                  {customer.assignedTo && customer.assignedTo.length > 0
-                    ? customer.assignedTo.map(user => user.name).join(', ')
-                    : 'Not assigned'}
-                </td>
-                <td>{new Date(customer.date).toLocaleDateString()}</td>
-                <td>
-                  <button
-                    className="btn btn-sm btn-primary mr-1"
-                    onClick={() => editCustomer(customer)}
-                    title="Edit customer"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={() => deleteCustomer(customer._id)}
-                    title="Delete customer"
-                  >
-                    Delete
-                  </button>
+            {displayedCustomers.length === 0 ? (
+              <tr>
+                <td colSpan="6" className="text-center text-muted">
+                  {user.role === 'admin'
+                    ? 'No customers found. Add your first customer.'
+                    : 'You have no assigned customers.'}
                 </td>
               </tr>
-            ))}
+            ) : (
+              displayedCustomers.map(customer => (
+                <tr key={customer._id}>
+                  <td>{customer.name}</td>
+                  <td>{customer.email}</td>
+                  <td>{customer.company}</td>
+                  <td>
+                    <span className={`badge ${
+                      customer.status === 'New' ? 'badge-info' :
+                      customer.status === 'Contacted' ? 'badge-warning' :
+                      customer.status === 'In Progress' ? 'badge-success' : 'badge-dark'
+                    }`}>
+                      {customer.status}
+                    </span>
+                  </td>
+                  <td>
+                    {customer.assignedTo.map(usr => usr.name).join(', ')}  // Changed from 'user' to 'usr'
+                  </td>
+                  <td>
+                    {user.role === 'admin' && (
+                      <>
+                        <button
+                          className="btn btn-sm btn-primary mr-1"
+                          onClick={() => editCustomer(customer)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => deleteCustomer(customer._id)}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
+                    {(user.role === 'team-member' || user.role === 'crm-manager') && (
+                      <button
+                        className="btn btn-sm btn-primary"
+                        onClick={() => window.location.href = `/customers/${customer._id}`}
+                      >
+                        View
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
-      </div>
-
-      {customers.length === 0 && (
-        <div className="text-center mt-5">
-          <h4>No customers found</h4>
-          <p className="text-muted">Add your first customer using the "Add Customer" button above.</p>
-        </div>
       )}
     </div>
   );
